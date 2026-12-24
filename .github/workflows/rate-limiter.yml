@@ -1,0 +1,37 @@
+name: distributed-rate-limiter
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: distributed-rate-limiter
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.22"
+          cache: false
+      - run: go vet ./...
+      - run: go build ./...
+      - name: Requests alternate between servers and skip a stopped one
+        run: |
+          go build -o /tmp/echo ./cmd/echo && go build -o /tmp/gateway ./cmd/gateway
+          INSTANCE=one LISTEN=:9001 /tmp/echo & first=$!
+          INSTANCE=two LISTEN=:9002 /tmp/echo &
+          sleep 1
+          HEALTH_INTERVAL=1s /tmp/gateway &
+          sleep 3
+          for i in 1 2 3 4; do curl -sf localhost:8080/; echo; done | tee both.txt
+          grep -q one both.txt && grep -q two both.txt
+          kill $first
+          sleep 4
+          for i in 1 2 3 4; do curl -sf localhost:8080/; echo; done | tee left.txt
+          ! grep -q one left.txt && [ "$(grep -c two left.txt)" -eq 4 ]

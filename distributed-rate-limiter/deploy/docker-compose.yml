@@ -1,0 +1,46 @@
+# Phase 0-1 stack: one gateway round-robining across two echo backends.
+# Redis + Prometheus + Grafana get added in Phases 3-4.
+#
+#   cd deploy && docker compose up --build
+#   curl localhost:8080/        # alternates "served by backend-1 / backend-2"
+#   docker compose stop backend1   # gateway drops it; all traffic goes to backend2
+
+services:
+  backend1:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    command: ["echo"]
+    environment:
+      INSTANCE: backend-1
+      LISTEN: ":9001"
+    expose:
+      - "9001"
+
+  backend2:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    command: ["echo"]
+    environment:
+      INSTANCE: backend-2
+      LISTEN: ":9001"
+    expose:
+      - "9001"
+
+  gateway:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    command: ["gateway"]
+    environment:
+      LISTEN: ":8080"
+      BACKENDS: "http://backend1:9001,http://backend2:9001"
+      HEALTH_PATH: "/healthz"
+      HEALTH_INTERVAL: "5s"
+      HEALTH_TIMEOUT: "2s"
+    ports:
+      - "8080:8080"
+    depends_on:
+      - backend1
+      - backend2
